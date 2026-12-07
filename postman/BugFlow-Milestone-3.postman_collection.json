@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "8b6010a2-49f6-4d6a-93cb-3f0b6f9e72d8",
     "name": "BugFlow Milestone 3 API checks",
-    "description": "Login, issue CRUD, sprint assignment, lifecycle transitions, analytics, and project reports for the local BugFlow server.",
+    "description": "Login, issue CRUD, sprint assignment, lifecycle transitions, analytics, project reports, and signed CI status sync for the local BugFlow server.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -14,7 +14,8 @@
     { "key": "username", "value": "gaurav" },
     { "key": "password", "value": "admin123" },
     { "key": "token", "value": "" },
-    { "key": "issueId", "value": "" }
+    { "key": "issueId", "value": "" },
+    { "key": "webhookSecret", "value": "" }
   ],
   "item": [
     {
@@ -134,7 +135,49 @@
       ] } }]
     },
     {
-      "name": "11. Delete created issue",
+      "name": "11. Sync successful CI result",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"conclusion\": \"success\",\n  \"issueIds\": [\"{{issueId}}\"]\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/api/integrations/github/status"
+      },
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+          "const secret = pm.collectionVariables.get('webhookSecret');",
+          "if (!secret) throw new Error('Set collection variable webhookSecret to match BUGFLOW_WEBHOOK_SECRET on the server.');",
+          "const signature = CryptoJS.HmacSHA256(pm.variables.replaceIn(pm.request.body.raw), secret).toString(CryptoJS.enc.Hex);",
+          "pm.request.headers.upsert({ key: 'X-Hub-Signature-256', value: 'sha256=' + signature });"
+        ] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": [
+          "pm.test('Signed success result is accepted', () => pm.response.to.have.status(200));",
+          "pm.test('Successful CI moves the issue to Testing', () => pm.expect(pm.response.json().updated).to.include(pm.collectionVariables.get('issueId')));"
+        ] } }
+      ]
+    },
+    {
+      "name": "12. Sync failed CI result",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"conclusion\": \"failure\",\n  \"issueIds\": [\"{{issueId}}\"]\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/api/integrations/github/status"
+      },
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+          "const secret = pm.collectionVariables.get('webhookSecret');",
+          "if (!secret) throw new Error('Set collection variable webhookSecret to match BUGFLOW_WEBHOOK_SECRET on the server.');",
+          "const signature = CryptoJS.HmacSHA256(pm.variables.replaceIn(pm.request.body.raw), secret).toString(CryptoJS.enc.Hex);",
+          "pm.request.headers.upsert({ key: 'X-Hub-Signature-256', value: 'sha256=' + signature });"
+        ] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": [
+          "pm.test('Signed failure result is accepted', () => pm.response.to.have.status(200));",
+          "pm.test('Failed CI returns the issue to In Progress', () => { const r = pm.response.json(); pm.expect(r.conclusion).to.eql('failure'); pm.expect(r.updated).to.include(pm.collectionVariables.get('issueId')); });"
+        ] } }
+      ]
+    },
+    {
+      "name": "13. Delete created issue",
       "request": { "method": "DELETE", "url": "{{baseUrl}}/api/issues/{{issueId}}" },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
         "pm.test('Issue deletion succeeds', () => pm.response.to.have.status(200));",
